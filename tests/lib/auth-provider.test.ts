@@ -170,6 +170,73 @@ describe('CariotApiAuthProvider', () => {
     expect(mockFetch).toHaveBeenCalledTimes(4);
   });
 
+  it('shares one token request among concurrent callers', async () => {
+    mockFetch.mockResolvedValueOnce(createMockResponse({ api_token: 'shared-token' }));
+
+    const provider = new CariotApiAuthProvider(apiKeyAuthConfig);
+    const tokens = await Promise.all([
+      provider.getValidToken(),
+      provider.getValidToken(),
+      provider.getValidToken(),
+    ]);
+
+    expect(tokens).toEqual(['shared-token', 'shared-token', 'shared-token']);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('fetches a new token after a shared token request fails', async () => {
+    mockFetch.mockRejectedValueOnce(new Error('network down'));
+    mockFetch.mockResolvedValueOnce(createMockResponse({ api_token: 'token-after-failure' }));
+
+    const provider = new CariotApiAuthProvider(apiKeyAuthConfig);
+    const results = await Promise.allSettled([provider.getValidToken(), provider.getValidToken()]);
+    expect(results.every((r) => r.status === 'rejected')).toBe(true);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    await expect(provider.getValidToken()).resolves.toBe('token-after-failure');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('clearToken with a stale token keeps a newer cached token', async () => {
+    mockFetch.mockResolvedValueOnce(createMockResponse({ api_token: 'new-token' }));
+
+    const provider = new CariotApiAuthProvider(apiKeyAuthConfig);
+    await provider.getValidToken();
+
+    provider.clearToken('old-token');
+    await expect(provider.getValidToken()).resolves.toBe('new-token');
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    provider.clearToken('new-token');
+    mockFetch.mockResolvedValueOnce(createMockResponse({ api_token: 'refreshed-token' }));
+    await expect(provider.getValidToken()).resolves.toBe('refreshed-token');
+  });
+
+  it('refreshes the token only once when concurrent requests get 401', async () => {
+    mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
+      if (url === loginUrl) {
+        const count = mockFetch.mock.calls.filter(([u]) => u === loginUrl).length;
+        return createMockResponse({ api_token: `token-${count}` });
+      }
+      const headers = init.headers as Record<string, string>;
+      return headers['x-auth-token'] === 'token-1'
+        ? createMockResponse({ error: 'unauthorized' }, 401)
+        : createMockResponse({ data: 'ok' });
+    });
+
+    const provider = new CariotApiAuthProvider(apiKeyAuthConfig);
+    const client = provider.getAuthedClient();
+    const responses = await Promise.all([
+      client.get('https://api.example.com/a'),
+      client.get('https://api.example.com/b'),
+      client.get('https://api.example.com/c'),
+    ]);
+
+    expect(responses.map((r) => r.data)).toEqual([{ data: 'ok' }, { data: 'ok' }, { data: 'ok' }]);
+    const loginCalls = mockFetch.mock.calls.filter(([u]) => u === loginUrl);
+    expect(loginCalls).toHaveLength(2); // initial login + one refresh
+  });
+
   it('fetchToken failure bubbles a unified error', async () => {
     mockFetch.mockRejectedValueOnce(new Error('network down'));
     const provider = new CariotApiAuthProvider(apiKeyAuthConfig);
