@@ -9,7 +9,8 @@ const LEVEL_INDEX: Readonly<Record<LogLevel, number>> = {
 
 const getThreshold = (): number => {
   const raw = process.env.CARIOT_LOG_LEVEL?.toLowerCase() as LogLevel | undefined;
-  if (!raw || !LEVEL_INDEX[raw]) return LEVEL_INDEX.info;
+  // debug is index 0, so check for undefined instead of a falsy value
+  if (!raw || LEVEL_INDEX[raw] === undefined) return LEVEL_INDEX.info;
   return LEVEL_INDEX[raw];
 };
 
