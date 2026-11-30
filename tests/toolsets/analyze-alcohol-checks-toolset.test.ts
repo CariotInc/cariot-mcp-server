@@ -81,29 +81,42 @@ describe('AnalyzeAlcoholChecksToolset', () => {
         ],
       };
 
-      vi.mocked(getDailyReports).mockResolvedValue(mockResponse);
+      vi.mocked(getDailyReports).mockImplementation(async (_client, params) => ({
+        items: mockResponse.items.filter((item) => item.date === params.date_from),
+      }));
 
       const result = await registration.handler({
         dateFrom: '2024-01-01',
         dateTo: '2024-01-02',
       });
 
-      expect(getDailyReports).toHaveBeenCalledWith(mockClient, {
-        driver_name: undefined,
-        date_from: '2024-01-01',
-        date_to: '2024-01-02',
-        limit: undefined,
-      });
+      // The range is fetched one day at a time with the API max limit
+      expect(getDailyReports).toHaveBeenCalledTimes(2);
+      for (const date of ['2024-01-01', '2024-01-02']) {
+        expect(getDailyReports).toHaveBeenCalledWith(mockClient, {
+          driver_name: undefined,
+          date_from: date,
+          date_to: date,
+          limit: 500,
+        });
+      }
 
       expect(result.content[0].type).toBe('text');
-      const text = result.content[0].text;
-      expect(text).toContain('total_reports');
-      expect(text).toContain('checked_reports');
-      expect(text).toContain('check_rate');
-      expect(text).toContain('total_violations');
-      expect(text).toContain('violation_rate');
-      expect(text).toContain('DR001');
-      expect(text).toContain('DR002');
+      const parsed = JSON.parse((result.content[0] as { text: string }).text);
+      expect(parsed).toMatchObject({
+        total_reports: 2,
+        checked_reports: 2,
+        check_rate: '100%',
+        total_violations: 1,
+        violation_rate: '50%',
+        truncated: false,
+        truncated_dates: [],
+        issue_reports: 1,
+      });
+      // Only the violation report is listed
+      expect(parsed.checks.map((c: { daily_report_no: string }) => c.daily_report_no)).toEqual([
+        'DR002',
+      ]);
     });
 
     it('should return analysis with complete check status', async () => {
@@ -139,9 +152,12 @@ describe('AnalyzeAlcoholChecksToolset', () => {
 
       const text = (result.content[0] as { text: string }).text;
       const parsed = JSON.parse(text);
-      expect(parsed.checks[0].has_checked).toBe(true);
-      expect(parsed.checks[0].has_violation).toBe(false);
-      expect(parsed.checks[0].has_driven).toBe(true);
+      expect(parsed.checked_reports).toBe(1);
+      expect(parsed.total_violations).toBe(0);
+      expect(parsed.check_rate).toBe('100%');
+      // A checked report without violation is not listed in checks
+      expect(parsed.issue_reports).toBe(0);
+      expect(parsed.checks).toEqual([]);
     });
 
     it('should return analysis with incomplete check status', async () => {
@@ -309,11 +325,12 @@ describe('AnalyzeAlcoholChecksToolset', () => {
       expect(parsed.checked_reports).toBe(1);
       expect(parsed.check_rate).toBe('50%');
 
-      // Check individual flags
-      expect(parsed.checks[0].has_checked).toBe(true);
+      // Only the not-checked report is listed
+      expect(parsed.issue_reports).toBe(1);
+      expect(parsed.checks).toHaveLength(1);
+      expect(parsed.checks[0].daily_report_no).toBe('DR002');
+      expect(parsed.checks[0].has_checked).toBe(false);
       expect(parsed.checks[0].has_driven).toBe(true);
-      expect(parsed.checks[1].has_checked).toBe(false);
-      expect(parsed.checks[1].has_driven).toBe(true);
     });
 
     it('should handle reports without driving activity', async () => {
@@ -346,8 +363,9 @@ describe('AnalyzeAlcoholChecksToolset', () => {
 
       expect(parsed.total_reports).toBe(1);
       expect(parsed.check_rate).toBe('N/A');
-      expect(parsed.checks[0].has_driven).toBe(false);
-      expect(parsed.checks[0].has_checked).toBe(true);
+      // A report without driving is not listed in checks
+      expect(parsed.issue_reports).toBe(0);
+      expect(parsed.checks).toEqual([]);
     });
 
     it('should mark as not checked when only after check exists for past date', async () => {
@@ -455,10 +473,9 @@ describe('AnalyzeAlcoholChecksToolset', () => {
       const text = (result.content[0] as { text: string }).text;
       const parsed = JSON.parse(text);
 
-      expect(parsed.checks[0].has_checked).toBe(true);
-      expect(parsed.checks[0].has_driven).toBe(true);
       expect(parsed.checked_reports).toBe(1);
       expect(parsed.check_rate).toBe('100%');
+      expect(parsed.checks).toEqual([]);
     });
 
     it('should mark as not checked when no before check exists for today', async () => {
@@ -621,6 +638,136 @@ describe('AnalyzeAlcoholChecksToolset', () => {
       expect(parsed.checked_reports).toBe(0);
       expect(parsed.total_violations).toBe(0);
       expect(parsed.violation_rate).toBe('N/A');
+    });
+
+    describe('fetching all reports in the range', () => {
+      /** Creates driven reports; the first `notChecked` of them have no alcohol checks */
+      const createReports = (date: string, count: number, notChecked = 0) =>
+        Array.from({ length: count }, (_, i) => ({
+          daily_report_no: `${date}-${i}`,
+          driver_id: `D${i}`,
+          driver_name: `Driver ${i}`,
+          department: '',
+          business_office: '',
+          date,
+          distance: 100,
+          duration: 3600,
+          vehicles: '',
+          start_address: '',
+          started_at: 0,
+          end_address: '',
+          ended_at: 0,
+          alcohol_checks:
+            i < notChecked
+              ? undefined
+              : {
+                  before_check_datetime: 1,
+                  before_check_on_alcohol: false,
+                  after_check_datetime: 2,
+                  after_check_on_alcohol: false,
+                },
+        }));
+
+      const parse = (result: Awaited<ReturnType<typeof registration.handler>>) =>
+        JSON.parse((result.content[0] as { text: string }).text);
+
+      it('should aggregate all reports even when the range exceeds the API limit', async () => {
+        // 3 days x 300 reports = 900 reports, more than the API limit of 500 per request
+        vi.mocked(getDailyReports).mockImplementation(async (_client, params) => ({
+          items: createReports(params.date_from!, 300, 30),
+        }));
+
+        const parsed = parse(
+          await registration.handler({ dateFrom: '2024-01-01', dateTo: '2024-01-03' }),
+        );
+
+        expect(parsed.total_reports).toBe(900);
+        expect(parsed.checked_reports).toBe(810);
+        expect(parsed.check_rate).toBe('90%');
+        expect(parsed.truncated).toBe(false);
+        expect(parsed.truncated_dates).toEqual([]);
+      });
+
+      it('should return truncated: true when a day reaches the API limit', async () => {
+        vi.mocked(getDailyReports).mockImplementation(async (_client, params) => ({
+          items: createReports(params.date_from!, params.date_from === '2024-01-02' ? 500 : 10),
+        }));
+
+        const parsed = parse(
+          await registration.handler({ dateFrom: '2024-01-01', dateTo: '2024-01-03' }),
+        );
+
+        expect(parsed.total_reports).toBe(520);
+        expect(parsed.truncated).toBe(true);
+        expect(parsed.truncated_dates).toEqual(['2024-01-02']);
+      });
+
+      it('should return truncated: true when a day fails to be fetched', async () => {
+        vi.mocked(getDailyReports).mockImplementation(async (_client, params) => {
+          if (params.date_from === '2024-01-01') {
+            throw new Error('API Error');
+          }
+          return { items: createReports(params.date_from!, 10) };
+        });
+
+        const parsed = parse(
+          await registration.handler({ dateFrom: '2024-01-01', dateTo: '2024-01-02' }),
+        );
+
+        expect(parsed.total_reports).toBe(10);
+        expect(parsed.truncated).toBe(true);
+        expect(parsed.truncated_dates).toEqual(['2024-01-01']);
+      });
+
+      it('should return the summary with truncated: true even when no reports were fetched', async () => {
+        vi.mocked(getDailyReports).mockImplementation(async (_client, params) => {
+          if (params.date_from === '2024-01-01') {
+            throw new Error('API Error');
+          }
+          return { items: [] };
+        });
+
+        const parsed = parse(
+          await registration.handler({ dateFrom: '2024-01-01', dateTo: '2024-01-02' }),
+        );
+
+        expect(parsed.total_reports).toBe(0);
+        expect(parsed.truncated).toBe(true);
+        expect(parsed.truncated_dates).toEqual(['2024-01-01']);
+      });
+
+      it('should list up to 20 issue reports by default', async () => {
+        vi.mocked(getDailyReports).mockResolvedValue({
+          items: createReports('2024-01-01', 50, 30),
+        });
+
+        const parsed = parse(await registration.handler({}));
+
+        expect(parsed.total_reports).toBe(50);
+        expect(parsed.issue_reports).toBe(30);
+        expect(parsed.checks).toHaveLength(20);
+        expect(parsed.checks.every((c: { has_checked: boolean }) => !c.has_checked)).toBe(true);
+      });
+
+      it('should use limit only for the number of listed issue reports', async () => {
+        vi.mocked(getDailyReports).mockResolvedValue({
+          items: createReports('2024-01-01', 50, 30),
+        });
+
+        const parsed = parse(await registration.handler({ limit: 5 }));
+
+        expect(parsed.total_reports).toBe(50);
+        expect(parsed.checked_reports).toBe(20);
+        expect(parsed.issue_reports).toBe(30);
+        expect(parsed.checks).toHaveLength(5);
+        // limit is not passed to the API
+        expect(getDailyReports).toHaveBeenCalledWith(mockClient, {
+          driver_name: undefined,
+          date_from: undefined,
+          date_to: undefined,
+          limit: 500,
+        });
+      });
     });
 
     it('should return error response on API failure', async () => {

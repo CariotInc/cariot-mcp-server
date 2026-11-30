@@ -1,7 +1,7 @@
 import { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { getDailyReports } from '../api/get-daily-reports.js';
-import { DailyReport, DailyReportsQuery } from '../api/types/get-daily-reports.js';
+import { fetchAllDailyReports } from '../api/fetch-all-daily-reports.js';
+import { DailyReport } from '../api/types/get-daily-reports.js';
 import { CariotApiAuthProvider } from '../lib/auth-provider.js';
 import {
   ToolHandler,
@@ -13,6 +13,8 @@ import {
 
 const NOT_APPLICABLE = 'N/A';
 const PERCENTAGE_DECIMAL_PLACES = 0;
+/** Default number of reports listed in `checks` */
+const DEFAULT_CHECKS_LIMIT = 20;
 
 interface AlcoholChecksParams {
   driverName?: string;
@@ -45,31 +47,52 @@ interface AnalysisSummary {
   check_rate: string;
   total_violations: number;
   violation_rate: string;
+  /** True when some daily reports in the range could not be fetched */
+  truncated: boolean;
+  /** Dates whose daily reports may be missing from the analysis */
+  truncated_dates: string[];
+  /** Number of reports that are not checked or have a violation */
+  issue_reports: number;
+  /** Not-checked or violation reports, up to `limit` */
   checks: AlcoholCheckAnalysis[];
+}
+
+interface FetchStatus {
+  truncated: boolean;
+  truncatedDates: string[];
 }
 
 const handler = (authProvider: CariotApiAuthProvider): ToolHandler => {
   return async (params: unknown): Promise<CallToolResult> => {
     const typedParams = params as AlcoholChecksParams;
-    const queryParams: DailyReportsQuery = {
-      driver_name: typedParams.driverName,
-      date_from: typedParams.dateFrom,
-      date_to: typedParams.dateTo,
-      limit: typedParams.limit,
-    };
 
     try {
       const client = authProvider.getAuthedClient();
-      const response = await getDailyReports(client, queryParams);
+      // Fetch every report in the range so that the rates are not based on a partial list
+      const {
+        items: reports,
+        truncated,
+        truncatedDates,
+      } = await fetchAllDailyReports(client, {
+        driver_name: typedParams.driverName,
+        date_from: typedParams.dateFrom,
+        date_to: typedParams.dateTo,
+      });
 
-      const reports = response.items || [];
-      if (reports.length === 0) {
+      if (reports.length === 0 && !truncated) {
         return formatEmptyResponse('API call successful but no daily reports found.');
       }
 
-      const checks = reports.map((report) => analyzeReport(report, getTodayDateString()));
+      const today = getTodayDateString();
+      const checks = reports.map((report) => analyzeReport(report, today));
 
-      return formatSuccessResponse(createAnalysisSummary(reports, checks));
+      return formatSuccessResponse(
+        createAnalysisSummary(
+          checks,
+          { truncated, truncatedDates },
+          typedParams.limit ?? DEFAULT_CHECKS_LIMIT,
+        ),
+      );
     } catch (error) {
       return formatErrorResponse(error);
     }
@@ -173,21 +196,29 @@ const calculatePercentage = (numerator: number, denominator: number): string => 
   return `${((numerator / denominator) * 100).toFixed(PERCENTAGE_DECIMAL_PLACES)}%`;
 };
 
+const isIssue = (check: AlcoholCheckAnalysis): boolean =>
+  (check.has_driven && !check.has_checked) || check.has_violation;
+
 const createAnalysisSummary = (
-  reports: DailyReport[],
   checks: AlcoholCheckAnalysis[],
+  fetchStatus: FetchStatus,
+  checksLimit: number,
 ): AnalysisSummary => {
   const drivenReports = checks.filter((c) => c.has_driven).length;
   const checkedReports = checks.filter((c) => c.has_checked).length;
   const totalViolations = checks.filter((c) => c.has_violation).length;
+  const issues = checks.filter(isIssue);
 
   return {
-    total_reports: reports.length,
+    total_reports: checks.length,
     checked_reports: checkedReports,
     check_rate: calculatePercentage(checkedReports, drivenReports),
     total_violations: totalViolations,
     violation_rate: calculatePercentage(totalViolations, checkedReports),
-    checks,
+    truncated: fetchStatus.truncated,
+    truncated_dates: fetchStatus.truncatedDates,
+    issue_reports: issues.length,
+    checks: issues.slice(0, checksLimit),
   };
 };
 
@@ -197,9 +228,9 @@ export const analyzeAlcoholChecksTool = {
     titleEn: 'Analyze Alcohol Checks',
     titleJa: 'アルコールチェック分析',
     descriptionEn:
-      'Analyzes alcohol check results from daily reports. Shows check status (before/middle/after), violations, check rate, and check statistics for drivers within a specified date range. Check rate is calculated based on whether both before and after checks are performed when driving (for past dates) or at least before check is performed (for current date).',
+      'Analyzes alcohol check results from daily reports. Shows check status (before/middle/after), violations, check rate, and check statistics for drivers within a specified date range. Check rate is calculated based on whether both before and after checks are performed when driving (for past dates) or at least before check is performed (for current date). Statistics are calculated from all daily reports in the date range; if some reports could not be fetched, truncated is true and truncated_dates lists the affected dates. checks lists only reports that are not checked or have a violation, up to limit; issue_reports is their total count.',
     descriptionJa:
-      '日報からアルコールチェック結果を分析します。指定された日付範囲内のドライバーのチェック状況(前/中/後)、違反、チェック率、およびチェック統計を表示します。チェック率は、運転時に乗車前と乗車後の両方のチェックが実施されているか(前日以前)、または少なくとも乗車前チェックが実施されているか(当日)に基づいて計算されます。',
+      '日報からアルコールチェック結果を分析します。指定された日付範囲内のドライバーのチェック状況(前/中/後)、違反、チェック率、およびチェック統計を表示します。チェック率は、運転時に乗車前と乗車後の両方のチェックが実施されているか(前日以前)、または少なくとも乗車前チェックが実施されているか(当日)に基づいて計算されます。統計は日付範囲内の全日報で集計し、取得しきれなかった日報がある場合は truncated が true になり、truncated_dates に該当日を返します。checks には未実施または違反の日報だけを limit 件まで返し、issue_reports はその総数です。',
     inputSchema: {
       driverName: z
         .string()
@@ -225,8 +256,8 @@ export const analyzeAlcoholChecksTool = {
         .optional()
         .describe(
           formatEnJaWithSlash(
-            'Number of results to retrieve (default: 20, max: 100)',
-            '取得件数 (デフォルト:20, 最大:100)',
+            'Maximum number of reports listed in checks (default: 20, max: 100). Not used for statistics',
+            'checks に返す日報の最大件数 (デフォルト:20, 最大:100)。集計には使いません',
           ),
         ),
     },
