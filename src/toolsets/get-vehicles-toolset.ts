@@ -11,6 +11,9 @@ import {
   formatSuccessResponse,
 } from './base-toolset.js';
 
+/** Default `limit` of GET /api/vehicles when it is omitted */
+const API_DEFAULT_LIMIT = 20;
+
 interface VehiclesParams {
   vehicleName?: string;
   limit?: number;
@@ -31,7 +34,9 @@ const handler = (authProvider: CariotApiAuthProvider): ToolHandler => {
       if (items.length === 0) {
         return formatEmptyResponse('API call successful but no vehicles found.');
       }
-      return formatSuccessResponse(response);
+      // The API has no pagination; reaching the limit means more items may exist
+      const limit = typedParams.limit ?? API_DEFAULT_LIMIT;
+      return formatSuccessResponse({ ...response, has_more: items.length >= limit });
     } catch (error) {
       return formatErrorResponse(error);
     }
@@ -43,8 +48,12 @@ export const vehiclesTool = {
   config: {
     titleEn: 'Get Vehicles',
     titleJa: '車両一覧取得',
-    descriptionEn: "Retrieves a list of all vehicles' information.",
-    descriptionJa: '全車両の情報をリストで取得します。',
+    descriptionEn:
+      "Retrieves a list of all vehicles' information." +
+      ' If has_more is true, more vehicles may exist; narrow the name filter or increase limit.',
+    descriptionJa:
+      '全車両の情報をリストで取得します。' +
+      'has_more が true の場合は続きがある可能性があるため、名前で絞り込むか limit を増やしてください。',
     inputSchema: {
       vehicleName: z
         .string()

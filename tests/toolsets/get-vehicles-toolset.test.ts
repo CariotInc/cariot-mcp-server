@@ -58,7 +58,36 @@ describe('GetVehiclesToolset', () => {
         vehicle_name: 'Truck',
         limit: undefined,
       });
-      expect(result.content[0].text).toBe(JSON.stringify(mockResponse, null, 2));
+      expect(result.content[0].text).toBe(
+        JSON.stringify({ ...mockResponse, has_more: false }, null, 2),
+      );
+    });
+
+    it('should return has_more: true when the number of items reaches limit', async () => {
+      const item = {} as GetVehiclesListResponse['items'][number];
+      vi.mocked(getVehicles).mockResolvedValue({ items: [item, item] });
+
+      const result = await registration.handler({ limit: 2 });
+
+      expect(JSON.parse((result.content[0] as { text: string }).text).has_more).toBe(true);
+    });
+
+    it('should return has_more: true when the number of items reaches the API default limit', async () => {
+      const item = {} as GetVehiclesListResponse['items'][number];
+      vi.mocked(getVehicles).mockResolvedValue({ items: Array.from({ length: 20 }, () => item) });
+
+      const result = await registration.handler({});
+
+      expect(JSON.parse((result.content[0] as { text: string }).text).has_more).toBe(true);
+    });
+
+    it('should return has_more: false when the number of items is below the API default limit', async () => {
+      const item = {} as GetVehiclesListResponse['items'][number];
+      vi.mocked(getVehicles).mockResolvedValue({ items: Array.from({ length: 19 }, () => item) });
+
+      const result = await registration.handler({});
+
+      expect(JSON.parse((result.content[0] as { text: string }).text).has_more).toBe(false);
     });
 
     it('should handle limit parameter correctly', async () => {
@@ -105,9 +134,11 @@ describe('GetVehiclesToolset', () => {
 
     it('should have correct title and description', () => {
       expect(registration.config.title).toBe('Get Vehicles / 車両一覧取得');
-      expect(registration.config.description).toBe(
-        "Retrieves a list of all vehicles' information. / 全車両の情報をリストで取得します。",
+      expect(registration.config.description).toContain(
+        "Retrieves a list of all vehicles' information.",
       );
+      expect(registration.config.description).toContain('全車両の情報をリストで取得します。');
+      expect(registration.config.description).toContain('has_more');
     });
   });
 });
