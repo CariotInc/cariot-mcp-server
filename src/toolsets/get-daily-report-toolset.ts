@@ -10,6 +10,14 @@ import {
   formatSuccessResponse,
 } from './base-toolset.js';
 
+// The number is placed in the request path, so accept only characters that cannot change the path.
+export const dailyReportNoSchema = z
+  .string()
+  .min(1)
+  .max(100)
+  .regex(/^[A-Za-z0-9_-]+$/, 'Only letters, digits, hyphens and underscores are allowed')
+  .describe(formatEnJaWithSlash('Daily report number (required)', '日報番号 (必須)'));
+
 interface DailyReportParams {
   dailyReportNo: string;
 }
@@ -47,9 +55,7 @@ export const dailyReportTool = {
     descriptionEn: 'Retrieves a detailed daily report for a specific date and driver.',
     descriptionJa: '指定された日付とドライバーの日報詳細を取得します。',
     inputSchema: {
-      dailyReportNo: z
-        .string()
-        .describe(formatEnJaWithSlash('Daily report number (required)', '日報番号 (必須)')),
+      dailyReportNo: dailyReportNoSchema,
     },
   },
   handler,

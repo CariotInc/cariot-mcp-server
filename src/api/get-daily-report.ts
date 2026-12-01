@@ -8,6 +8,7 @@ export async function getDailyReport(
   client: FetchClient,
   params: DailyReportQuery,
 ): Promise<GetDailyReportResponse> {
-  const url = `${API_BASE}${PATH.replace(':daily_report_no', params.daily_report_no)}`;
-  return get<GetDailyReportResponse>(client, url, params);
+  // The number is a path segment only: encode it and do not repeat it in the query string.
+  const url = `${API_BASE}${PATH.replace(':daily_report_no', encodeURIComponent(params.daily_report_no))}`;
+  return get<GetDailyReportResponse>(client, url);
 }
