@@ -6,16 +6,17 @@ import { logger } from './lib/logger.js';
 import { getPackageVersion } from './lib/version.js';
 import { registerAllTools } from './toolsets/toolset-factory.js';
 
-const authProvider = CariotApiAuthProvider.createCariotAuthProvider();
-
-const server = new McpServer({
-  name: 'cariot',
-  version: getPackageVersion(),
-});
-
-registerAllTools(server, authProvider);
-
 async function main() {
+  // Created inside main() so that missing credentials are reported by the handler below.
+  const authProvider = CariotApiAuthProvider.createCariotAuthProvider();
+
+  const server = new McpServer({
+    name: 'cariot',
+    version: getPackageVersion(),
+  });
+
+  registerAllTools(server, authProvider);
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
   logger.info('Cariot MCP Server running on stdio');

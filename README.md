@@ -62,9 +62,10 @@ Add the following configuration to your MCP-enabled client (e.g., Claude Desktop
 
 **Optional:**
 
-| Variable           | Description                              | Default |
-| ------------------ | ---------------------------------------- | ------- |
-| `CARIOT_LOG_LEVEL` | Logging level (debug, info, warn, error) | info    |
+| Variable              | Description                              | Default                     |
+| --------------------- | ---------------------------------------- | --------------------------- |
+| `CARIOT_API_BASE_URL` | Base URL of the Cariot API               | `https://api.cariot.jp/api` |
+| `CARIOT_LOG_LEVEL`    | Logging level (debug, info, warn, error) | info                        |
 
 ### No Installation Required
 
