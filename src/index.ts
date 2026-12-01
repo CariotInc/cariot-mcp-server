@@ -3,13 +3,14 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CariotApiAuthProvider } from './lib/auth-provider.js';
 import { logger } from './lib/logger.js';
+import { getPackageVersion } from './lib/version.js';
 import { registerAllTools } from './toolsets/toolset-factory.js';
 
 const authProvider = CariotApiAuthProvider.createCariotAuthProvider();
 
 const server = new McpServer({
   name: 'cariot',
-  version: '1.0.0',
+  version: getPackageVersion(),
 });
 
 registerAllTools(server, authProvider);
