@@ -204,17 +204,18 @@ const createAnalysisSummary = (
   fetchStatus: FetchStatus,
   checksLimit: number,
 ): AnalysisSummary => {
-  const drivenReports = checks.filter((c) => c.has_driven).length;
-  const checkedReports = checks.filter((c) => c.has_checked).length;
-  const totalViolations = checks.filter((c) => c.has_violation).length;
+  const drivenChecks = checks.filter((c) => c.has_driven);
+  const checkedReports = drivenChecks.filter((c) => c.has_checked).length;
+  const totalViolations = drivenChecks.filter((c) => c.has_violation).length;
+  const violationsInChecked = drivenChecks.filter((c) => c.has_checked && c.has_violation).length;
   const issues = checks.filter(isIssue);
 
   return {
     total_reports: checks.length,
     checked_reports: checkedReports,
-    check_rate: calculatePercentage(checkedReports, drivenReports),
+    check_rate: calculatePercentage(checkedReports, drivenChecks.length),
     total_violations: totalViolations,
-    violation_rate: calculatePercentage(totalViolations, checkedReports),
+    violation_rate: calculatePercentage(violationsInChecked, checkedReports),
     truncated: fetchStatus.truncated,
     truncated_dates: fetchStatus.truncatedDates,
     issue_reports: issues.length,
@@ -228,9 +229,9 @@ export const analyzeAlcoholChecksTool = {
     titleEn: 'Analyze Alcohol Checks',
     titleJa: 'アルコールチェック分析',
     descriptionEn:
-      'Analyzes alcohol check results from daily reports. Shows check status (before/middle/after), violations, check rate, and check statistics for drivers within a specified date range. Check rate is calculated based on whether both before and after checks are performed when driving (for past dates) or at least before check is performed (for current date). Statistics are calculated from all daily reports in the date range; if some reports could not be fetched, truncated is true and truncated_dates lists the affected dates. checks lists only reports that are not checked or have a violation, up to limit; issue_reports is their total count.',
+      'Analyzes alcohol check results from daily reports. Shows check status (before/middle/after), violations, check rate, and check statistics for drivers within a specified date range. Check rate is calculated based on whether both before and after checks are performed when driving (for past dates) or at least before check is performed (for current date). Reports without driving are excluded from check rate and violation rate. total_violations counts all violations on driven reports, including those without complete checks; violation_rate is calculated among checked reports only. Statistics are calculated from all daily reports in the date range; if some reports could not be fetched, truncated is true and truncated_dates lists the affected dates. checks lists only reports that are not checked or have a violation, up to limit; issue_reports is their total count.',
     descriptionJa:
-      '日報からアルコールチェック結果を分析します。指定された日付範囲内のドライバーのチェック状況(前/中/後)、違反、チェック率、およびチェック統計を表示します。チェック率は、運転時に乗車前と乗車後の両方のチェックが実施されているか(前日以前)、または少なくとも乗車前チェックが実施されているか(当日)に基づいて計算されます。統計は日付範囲内の全日報で集計し、取得しきれなかった日報がある場合は truncated が true になり、truncated_dates に該当日を返します。checks には未実施または違反の日報だけを limit 件まで返し、issue_reports はその総数です。',
+      '日報からアルコールチェック結果を分析します。指定された日付範囲内のドライバーのチェック状況(前/中/後)、違反、チェック率、およびチェック統計を表示します。チェック率は、運転時に乗車前と乗車後の両方のチェックが実施されているか(前日以前)、または少なくとも乗車前チェックが実施されているか(当日)に基づいて計算されます。運転していない日報は、チェック率・違反率の計算に含みません。total_violations は運転した日報の違反すべて(チェック未完了のものを含む)、violation_rate は実施済みの日報のみを対象とします。統計は日付範囲内の全日報で集計し、取得しきれなかった日報がある場合は truncated が true になり、truncated_dates に該当日を返します。checks には未実施または違反の日報だけを limit 件まで返し、issue_reports はその総数です。',
     inputSchema: {
       driverName: z
         .string()
