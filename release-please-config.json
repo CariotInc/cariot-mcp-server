@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "@cariot-labs/cariot-mcp-server",
+      "changelog-path": "CHANGELOG.md"
+    }
+  },
+  "bootstrap-sha": "4f28809c6e5859ba34a29b9848aac6fe9b58f3e8",
+  "separate-pull-requests": true,
+  "include-component-in-tag": false
+}
