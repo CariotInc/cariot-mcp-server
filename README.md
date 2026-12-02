@@ -50,7 +50,7 @@ Add the following configuration to your MCP-enabled client (e.g., Claude Desktop
 
 ### Environment Variables
 
-**Authentication (one of the following is required):**
+**Authentication (set exactly one of the following):**
 
 | Variable            | Description                                           |
 | ------------------- | ----------------------------------------------------- |
@@ -58,13 +58,14 @@ Add the following configuration to your MCP-enabled client (e.g., Claude Desktop
 | `API_ACCESS_SECRET` | Cariot API access secret (used with `API_ACCESS_KEY`) |
 | `ID_TOKEN`          | Cariot ID token for authentication                    |
 
-> **Note:** If both API key credentials and ID token are provided, API key authentication takes priority.
+> **Note:** Setting both the API key credentials and `ID_TOKEN` is an error, and the server exits at startup.
 
 **Optional:**
 
-| Variable           | Description                              | Default |
-| ------------------ | ---------------------------------------- | ------- |
-| `CARIOT_LOG_LEVEL` | Logging level (debug, info, warn, error) | info    |
+| Variable              | Description                              | Default                     |
+| --------------------- | ---------------------------------------- | --------------------------- |
+| `CARIOT_API_BASE_URL` | Base URL of the Cariot API               | `https://api.cariot.jp/api` |
+| `CARIOT_LOG_LEVEL`    | Logging level (debug, info, warn, error) | info                        |
 
 ### No Installation Required
 

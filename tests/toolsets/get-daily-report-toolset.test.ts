@@ -2,7 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CariotApiAuthProvider } from '../../src/lib/auth-provider.js';
 import { FetchClient } from '../../src/lib/http-client.js';
 import { formatConfig } from '../../src/toolsets/base-toolset.js';
-import { dailyReportTool } from '../../src/toolsets/get-daily-report-toolset.js';
+import {
+  dailyReportNoSchema,
+  dailyReportTool,
+} from '../../src/toolsets/get-daily-report-toolset.js';
 import { createMockAuthProvider, createMockFetchClient } from '../helpers/mock-factories.js';
 
 vi.mock('../../src/api/get-daily-report.js', () => ({
@@ -137,4 +140,17 @@ describe('GetDailyReportToolset', () => {
       );
     });
   });
+});
+
+describe('dailyReportNoSchema', () => {
+  it.each(['20261101-0Ab1CdEfGh', 'DR123', 'TEST3998-0001', 'a_b-c'])('accepts %s', (value) => {
+    expect(dailyReportNoSchema.safeParse(value).success).toBe(true);
+  });
+
+  it.each(['', '../../drivers?limit=50#', 'DR/123', 'DR 123', 'DR.123', 'a'.repeat(101)])(
+    'rejects %j',
+    (value) => {
+      expect(dailyReportNoSchema.safeParse(value).success).toBe(false);
+    },
+  );
 });

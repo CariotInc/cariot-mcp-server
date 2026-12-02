@@ -332,7 +332,7 @@ describe('CariotApiAuthProvider', () => {
     }
   });
 
-  it('createCariotAuthProvider prioritizes api_key over ID_TOKEN', () => {
+  it('createCariotAuthProvider throws when both api_key and ID_TOKEN are provided', () => {
     const prevKey = process.env.API_ACCESS_KEY;
     const prevSecret = process.env.API_ACCESS_SECRET;
     const prevToken = process.env.ID_TOKEN;
@@ -340,9 +340,9 @@ describe('CariotApiAuthProvider', () => {
     process.env.API_ACCESS_SECRET = 'es';
     process.env.ID_TOKEN = 'my-jwt';
     try {
-      const provider = CariotApiAuthProvider.createCariotAuthProvider();
-      expect(provider).toBeInstanceOf(CariotApiAuthProvider);
-      expect(logger.info).toHaveBeenCalledWith('Using API key authentication');
+      expect(() => CariotApiAuthProvider.createCariotAuthProvider()).toThrow(
+        'Conflicting authentication credentials',
+      );
     } finally {
       if (prevKey === undefined) delete process.env.API_ACCESS_KEY;
       else process.env.API_ACCESS_KEY = prevKey;

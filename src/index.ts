@@ -3,18 +3,20 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CariotApiAuthProvider } from './lib/auth-provider.js';
 import { logger } from './lib/logger.js';
+import { getPackageVersion } from './lib/version.js';
 import { registerAllTools } from './toolsets/toolset-factory.js';
 
-const authProvider = CariotApiAuthProvider.createCariotAuthProvider();
-
-const server = new McpServer({
-  name: 'cariot',
-  version: '1.0.0',
-});
-
-registerAllTools(server, authProvider);
-
 async function main() {
+  // Created inside main() so that missing credentials are reported by the handler below.
+  const authProvider = CariotApiAuthProvider.createCariotAuthProvider();
+
+  const server = new McpServer({
+    name: 'cariot',
+    version: getPackageVersion(),
+  });
+
+  registerAllTools(server, authProvider);
+
   const transport = new StdioServerTransport();
   await server.connect(transport);
   logger.info('Cariot MCP Server running on stdio');

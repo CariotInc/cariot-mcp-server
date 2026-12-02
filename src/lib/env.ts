@@ -7,6 +7,13 @@ export function getEnvironment(): Environment {
   const apiAccessSecret = process.env.API_ACCESS_SECRET;
   const idToken = process.env.ID_TOKEN;
 
+  if (apiAccessKey && apiAccessSecret && idToken) {
+    // Silently preferring one of them could run every user as the API key's tenant.
+    throw new Error(
+      'Conflicting authentication credentials: Set either ID_TOKEN or both API_ACCESS_KEY and API_ACCESS_SECRET, not both',
+    );
+  }
+
   if (apiAccessKey && apiAccessSecret) {
     return {
       authType: 'api_key',

@@ -6,8 +6,3 @@ export async function get<T>(client: FetchClient, url: string, params?: unknown)
   const response = await client.get<T>(url, { params });
   return response.data;
 }
-
-export async function post<T>(client: FetchClient, url: string, data?: unknown): Promise<T> {
-  const response = await client.post<T>(url, data);
-  return response.data;
-}
