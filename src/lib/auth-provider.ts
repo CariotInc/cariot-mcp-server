@@ -57,7 +57,7 @@ export class AuthenticatedFetchClient extends FetchClient {
     } catch (error) {
       if (error instanceof FetchClientError && error.status === 401 && !config._retry) {
         logger.warn('Received 401, attempting re-authentication');
-        this.authProvider.clearToken();
+        this.authProvider.clearToken(token);
         const newToken = await this.authProvider.getValidToken();
 
         const retryHeaders = {
@@ -70,7 +70,11 @@ export class AuthenticatedFetchClient extends FetchClient {
           if (method === 'GET') {
             return await super.get<T>(url, { ...config, headers: retryHeaders, _retry: true });
           } else {
-            return await super.post<T>(url, data, { ...config, headers: retryHeaders, _retry: true });
+            return await super.post<T>(url, data, {
+              ...config,
+              headers: retryHeaders,
+              _retry: true,
+            });
           }
         } catch (retryError) {
           logger.error('API request failed after retry', {
@@ -104,6 +108,8 @@ export class CariotApiAuthProvider {
   private token: string | null = null;
   private authConfig: AuthConfig;
   private client: AuthenticatedFetchClient | null = null;
+  /** In-flight token request shared by concurrent callers */
+  private pendingToken: Promise<string> | null = null;
 
   constructor(authConfig: AuthConfig) {
     this.authConfig = authConfig;
@@ -114,10 +120,24 @@ export class CariotApiAuthProvider {
       return this.token;
     }
 
-    return await this.fetchToken();
+    // Share one login request among concurrent callers (e.g. parallel daily report fetches)
+    if (!this.pendingToken) {
+      this.pendingToken = this.fetchToken().finally(() => {
+        this.pendingToken = null;
+      });
+    }
+    return this.pendingToken;
   }
 
-  clearToken(): void {
+  /**
+   * Clears the cached token.
+   * When staleToken is given, clears only if it is still the cached one,
+   * so a token refreshed by another concurrent request is not discarded.
+   */
+  clearToken(staleToken?: string): void {
+    if (staleToken !== undefined && this.token !== staleToken) {
+      return;
+    }
     this.token = null;
   }
 

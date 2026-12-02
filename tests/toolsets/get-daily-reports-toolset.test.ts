@@ -66,7 +66,40 @@ describe('GetDailyReportsToolset', () => {
         limit: 10,
       });
 
-      expect(result.content[0].text).toBe(JSON.stringify(mockResponse, null, 2));
+      expect(result.content[0].text).toBe(
+        JSON.stringify({ ...mockResponse, has_more: false }, null, 2),
+      );
+    });
+
+    it('should return has_more: true when the number of items reaches limit', async () => {
+      const item = {} as GetDailyReportsListResponse['items'][number];
+      vi.mocked(getDailyReports).mockResolvedValue({ items: [item, item] });
+
+      const result = await registration.handler({ limit: 2 });
+
+      expect(JSON.parse((result.content[0] as { text: string }).text).has_more).toBe(true);
+    });
+
+    it('should return has_more: true when the number of items reaches the API default limit', async () => {
+      const item = {} as GetDailyReportsListResponse['items'][number];
+      vi.mocked(getDailyReports).mockResolvedValue({
+        items: Array.from({ length: 100 }, () => item),
+      });
+
+      const result = await registration.handler({});
+
+      expect(JSON.parse((result.content[0] as { text: string }).text).has_more).toBe(true);
+    });
+
+    it('should return has_more: false when the number of items is below the API default limit', async () => {
+      const item = {} as GetDailyReportsListResponse['items'][number];
+      vi.mocked(getDailyReports).mockResolvedValue({
+        items: Array.from({ length: 99 }, () => item),
+      });
+
+      const result = await registration.handler({});
+
+      expect(JSON.parse((result.content[0] as { text: string }).text).has_more).toBe(false);
     });
 
     it('should return empty response when no reports found', async () => {
@@ -112,9 +145,13 @@ describe('GetDailyReportsToolset', () => {
 
     it('should have correct title and description', () => {
       expect(registration.config.title).toBe('Get Daily Reports / 運転報告一覧取得');
-      expect(registration.config.description).toBe(
-        'Retrieves a list of daily reports for all drivers within a specified date range. / 指定された日付範囲内の全ドライバーの日報をリストで取得します。',
+      expect(registration.config.description).toContain(
+        'Retrieves a list of daily reports for all drivers within a specified date range.',
       );
+      expect(registration.config.description).toContain(
+        '指定された日付範囲内の全ドライバーの日報をリストで取得します。',
+      );
+      expect(registration.config.description).toContain('has_more');
     });
   });
 });

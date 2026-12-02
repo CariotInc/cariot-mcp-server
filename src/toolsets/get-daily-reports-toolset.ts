@@ -11,6 +11,9 @@ import {
   formatSuccessResponse,
 } from './base-toolset.js';
 
+/** Default `limit` of GET /api/daily_reports when it is omitted */
+const API_DEFAULT_LIMIT = 100;
+
 interface DailyReportsParams {
   driverName?: string;
   dateFrom?: string;
@@ -37,7 +40,9 @@ const handler = (authProvider: CariotApiAuthProvider): ToolHandler => {
         return formatEmptyResponse('API call successful but no daily reports found.');
       }
 
-      return formatSuccessResponse(response);
+      // The API has no pagination; reaching the limit means more reports may exist
+      const limit = typedParams.limit ?? API_DEFAULT_LIMIT;
+      return formatSuccessResponse({ ...response, has_more: reports.length >= limit });
     } catch (error) {
       return formatErrorResponse(error);
     }
@@ -50,8 +55,11 @@ export const dailyReportsTool = {
     titleEn: 'Get Daily Reports',
     titleJa: '運転報告一覧取得',
     descriptionEn:
-      'Retrieves a list of daily reports for all drivers within a specified date range.',
-    descriptionJa: '指定された日付範囲内の全ドライバーの日報をリストで取得します。',
+      'Retrieves a list of daily reports for all drivers within a specified date range.' +
+      ' If has_more is true, more reports may exist; narrow the date range or increase limit.',
+    descriptionJa:
+      '指定された日付範囲内の全ドライバーの日報をリストで取得します。' +
+      'has_more が true の場合は続きがある可能性があるため、日付範囲を絞るか limit を増やしてください。',
     inputSchema: {
       driverName: z
         .string()
