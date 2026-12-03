@@ -10,8 +10,6 @@
 
 ### Bug Fixes
 
-* address minor issues in version reporting, daily report path and auth env ([1bf8dc2](https://github.com/CariotInc/cariot-mcp-server/commit/1bf8dc2f679505739bb4811886bb2c3f84da9f9b))
-* aggregate all daily reports in the date range for analyze_alcohol_checks ([09ce2c7](https://github.com/CariotInc/cariot-mcp-server/commit/09ce2c755084b8cecef56dc17343b3e450d016a5))
 * **analyze-alcohol-checks:** aggregate all daily reports in the date range ([50d9269](https://github.com/CariotInc/cariot-mcp-server/commit/50d9269f37b8e66512cad0365124e56e430c1f2d))
 * **auth-provider:** share in-flight token request among concurrent callers ([a2e78e7](https://github.com/CariotInc/cariot-mcp-server/commit/a2e78e70efd20c83727eb104134fde7f10b4fa2d))
 * count only driven reports in check and violation rates for analyze_alcohol_checks ([#17](https://github.com/CariotInc/cariot-mcp-server/issues/17)) ([b203860](https://github.com/CariotInc/cariot-mcp-server/commit/b2038602963cbefccb388904b3fe2e345eb36c8e))
