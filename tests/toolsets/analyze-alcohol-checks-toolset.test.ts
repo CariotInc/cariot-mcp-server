@@ -770,6 +770,123 @@ describe('AnalyzeAlcoholChecksToolset', () => {
       });
     });
 
+    describe('rates with reports that were not driven', () => {
+      type Checks = {
+        before_check_datetime?: number;
+        before_check_on_alcohol?: boolean;
+        after_check_datetime?: number;
+        after_check_on_alcohol?: boolean;
+      };
+      const BOTH_CHECKS: Checks = {
+        before_check_datetime: 1,
+        before_check_on_alcohol: false,
+        after_check_datetime: 2,
+        after_check_on_alcohol: false,
+      };
+
+      const createReport = (
+        no: string,
+        driven: boolean,
+        alcoholChecks?: Checks,
+      ): Record<string, unknown> => ({
+        daily_report_no: no,
+        driver_id: 'D001',
+        driver_name: 'Test Driver',
+        department: '',
+        business_office: '',
+        date: '2024-01-01',
+        distance: driven ? 100 : 0,
+        duration: driven ? 3600 : 0,
+        vehicles: '',
+        start_address: '',
+        started_at: 0,
+        end_address: '',
+        ended_at: 0,
+        alcohol_checks: alcoholChecks,
+      });
+
+      const analyze = async (reports: Record<string, unknown>[]) => {
+        vi.mocked(getDailyReports).mockResolvedValue({
+          items: reports,
+        } as unknown as Awaited<ReturnType<typeof getDailyReports>>);
+        const result = await registration.handler({});
+        return JSON.parse((result.content[0] as { text: string }).text);
+      };
+
+      const notDriven = (count: number) =>
+        Array.from({ length: count }, (_, i) => createReport(`ND${i}`, false));
+
+      it('should not exceed 100% when driven and not driven reports are mixed', async () => {
+        const parsed = await analyze([createReport('DR1', true, BOTH_CHECKS), ...notDriven(1)]);
+
+        expect(parsed.total_reports).toBe(2);
+        expect(parsed.checked_reports).toBe(1);
+        expect(parsed.check_rate).toBe('100%');
+      });
+
+      it('should show a missing check on a driven day despite not driven reports', async () => {
+        const parsed = await analyze([createReport('DR1', true), ...notDriven(1)]);
+
+        expect(parsed.checked_reports).toBe(0);
+        expect(parsed.check_rate).toBe('0%');
+        expect(parsed.issue_reports).toBe(1);
+      });
+
+      it('should not dilute the check rate with many not driven reports', async () => {
+        const parsed = await analyze([createReport('DR1', true), ...notDriven(3)]);
+
+        expect(parsed.checked_reports).toBe(0);
+        expect(parsed.check_rate).toBe('0%');
+      });
+
+      it('should calculate the violation rate from driven reports only', async () => {
+        const parsed = await analyze([
+          createReport('DR1', true, { ...BOTH_CHECKS, before_check_on_alcohol: true }),
+          ...notDriven(3),
+        ]);
+
+        expect(parsed.checked_reports).toBe(1);
+        expect(parsed.total_violations).toBe(1);
+        expect(parsed.violation_rate).toBe('100%');
+      });
+
+      it('should return N/A for both rates when no report was driven', async () => {
+        const parsed = await analyze(notDriven(3));
+
+        expect(parsed.total_reports).toBe(3);
+        expect(parsed.check_rate).toBe('N/A');
+        expect(parsed.violation_rate).toBe('N/A');
+      });
+
+      it('should not count alcohol detected on a not driven day in the rates', async () => {
+        const parsed = await analyze([
+          createReport('DR1', true, BOTH_CHECKS),
+          createReport('ND1', false, { before_check_datetime: 1, before_check_on_alcohol: true }),
+        ]);
+
+        expect(parsed.total_violations).toBe(0);
+        expect(parsed.violation_rate).toBe('0%');
+        // It is still listed so that it can be reported separately
+        expect(parsed.issue_reports).toBe(1);
+        expect(parsed.checks.map((c: { daily_report_no: string }) => c.daily_report_no)).toEqual([
+          'ND1',
+        ]);
+      });
+
+      it('should count a violation in an incomplete driven report in total_violations only', async () => {
+        const parsed = await analyze([
+          createReport('DR1', true, BOTH_CHECKS),
+          // Driven on a past date with only the before check, which detected alcohol
+          createReport('DR2', true, { before_check_datetime: 1, before_check_on_alcohol: true }),
+        ]);
+
+        expect(parsed.checked_reports).toBe(1);
+        expect(parsed.total_violations).toBe(1);
+        expect(parsed.violation_rate).toBe('0%');
+        expect(parsed.issue_reports).toBe(1);
+      });
+    });
+
     it('should return error response on API failure', async () => {
       const error = new Error('API Error');
       vi.mocked(getDailyReports).mockRejectedValue(error);
